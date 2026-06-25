@@ -4,6 +4,50 @@ An RL / evaluation environment for ghostwriting in a specific person's voice. A
 policy is given a four-bucket intake and writes a post; the reward measures how
 well the draft matches the target voice.
 
+### The idea
+
+"Write it in my voice" is usually graded by vibes, which makes it useless as a
+training signal. voice-match turns voice match into a verifiable reward by
+splitting the problem in two.
+
+Deterministic regex checks catch the mechanical tells that give AI writing away:
+em dashes, intrigue-bait openers, filler transitions, a short take inflated into
+three paragraphs. These are cheap, ungameable floors. Everything that actually
+needs taste, whether the draft sounds like the writer and lands the take, is left
+to an LLM judge.
+
+The judge is anchored to a real post the human published from the same brief.
+That reference sets the target voice and length, but it is not a string to copy:
+the judge is told to penalize verbatim overlap, so a model cannot win by parroting
+it. The result is a single reward in [0, 1] that you can eval against, filter
+synthetic data with, or train on.
+
+### How a draft is scored
+
+```mermaid
+flowchart TD
+    A["Intake (4 buckets)<br/>Topic · What happened · What you think · Takeaway"] --> P
+    V["Voice profile<br/>brief + voice layer + style rules<br/>(toggleable in the prompt)"] --> P
+    P["Policy model<br/>writes the post"] --> D["Draft"]
+    R["Reference<br/>human-published post"]
+
+    D --> J["voice_judge · 0.45<br/>LLM judge: voice + craft"]
+    D --> E["no_em_dashes · 0.20<br/>hard floor"]
+    D --> B["no_banned_phrases · 0.15<br/>intrigue-bait / filler"]
+    D --> L["length_match · 0.15<br/>anti-padding"]
+    D --> S["not_slogan_ending · 0.05<br/>soft AI-tell guard"]
+
+    R -. anchors voice .-> J
+    R -. target length .-> L
+
+    J --> W["Weighted sum<br/>normalized to [0, 1]"]
+    E --> W
+    B --> W
+    L --> W
+    S --> W
+    W --> O(["reward"])
+```
+
 ### Overview
 - **Environment ID**: `voice-match`
 - **Short description**: Score a generated post on how well it matches a client's voice, using deterministic rule checks plus an LLM judge anchored to a human-written reference.
@@ -49,7 +93,7 @@ taste. Don't try to push a subjective rule into a regex; it gets gamed.
 
 ### Quickstart
 ```bash
-# install + run an eval (needs OPENAI_API_KEY for the judge)
+# install + run an eval (needs ANTHROPIC_API_KEY for the judge)
 prime eval run voice-match -m openai/gpt-4.1-mini -n 5 -r 3
 ```
 
@@ -60,8 +104,8 @@ prime eval run voice-match -m openai/gpt-4.1-mini -n 5 -r 3
 | `data_path` | str | bundled seed | Path to your JSONL of edit pairs. |
 | `include_rules_in_prompt` | bool | `True` | If True the policy sees the full brief + rules (tests execution). Set False for RL where you want the voice learned into weights. |
 | `length_tolerance` | float | `0.5` | Relative band for full length-match credit. |
-| `judge_model` | str | `"gpt-4.1-mini"` | Judge model id. |
-| `judge_base_url` | str | `None` | Point at a local/self-hosted judge if you want it off-family from the policy. |
+| `judge_model` | str | `"claude-haiku-4-5-20251001"` | Judge model id. |
+| `judge_base_url` | str | `"https://api.anthropic.com/v1/"` | Judge endpoint. Point at a local/self-hosted judge to run it off-family from the policy. |
 | `eval_fraction` | float | `0.2` | Fraction held out as the eval split. |
 
 ### Adding a client
